@@ -1,204 +1,222 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="sv" data-theme="light">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="description" content="Roll Calculator, expertly crafted by Elvin Javadov" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#ac1c20" />
     <title>3D Rullkalkylator</title>
+
+    <!-- Sätts före första renderingen så att sidan inte blinkar i fel läge -->
+    <script>
+      (() => {
+        let theme = null;
+        try { theme = localStorage.getItem("theme"); } catch (error) { /* lagring blockerad */ }
+        if (theme !== "light" && theme !== "dark") {
+          theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        }
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
 
     <script src="https://unpkg.com/three@0.140.0/build/three.min.js"></script>
     <script src="https://unpkg.com/three@0.140.0/examples/js/controls/OrbitControls.js"></script>
-    <script src="https://kit.fontawesome.com/5237528770.js" crossorigin="anonymous"></script>
 
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.0/dist/css/bootstrap.min.css"
+      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..800&display=swap"
       rel="stylesheet"
-      integrity="sha384-gH2yIJqKdNHPEq0n4Mqa/HGKIhSkIHeL5AyhkYV8i59U5AR6csBvApHHNl/vI1Bx"
-      crossorigin="anonymous"
     />
     <link rel="stylesheet" href="styles/scss2/style.css" />
   </head>
   <body>
-    <div class="container">
-      <header class="topbar">
-        <div class="topbar__brand">
-          <img src="./styles/images/alfapac.png" alt="Alfapac" />
-          <p>3D roll & pallkonfigurator</p>
-        </div>
-        <div class="topbar__actions">
-          <button id="resetBtn" class="btn btn-sm btn-outline-light" type="button">Reset</button>
-          <button id="exportBtn" class="btn btn-sm btn-warning" type="button">Export</button>
-        </div>
-      </header>
+    <header class="topbar">
+      <div class="topbar__brand">
+        <img src="./styles/images/alfapac.png" alt="Alfapac" />
+        <h1>3D rull- och pallkonfigurator</h1>
+      </div>
+      <div class="topbar__actions">
+        <button id="themeBtn" class="btn btn--icon" type="button" aria-label="Byt till mörkt läge">
+          <svg class="icon icon--moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" /></svg>
+          <svg class="icon icon--sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" /></svg>
+        </button>
+        <button id="resetBtn" class="btn" type="button">Återställ</button>
+        <button id="exportBtn" class="btn btn--primary" type="button">Exportera<span class="btn__extra"> PDF</span></button>
+      </div>
+    </header>
 
-      <div class="__line"></div>
+    <main class="content">
+      <section class="details" aria-label="Inställningar">
+        <div class="group">
+          <h2>Film</h2>
 
-      <main class="content">
-        <section class="details" aria-label="Input Panel">
-          <div class="__details">
-            <label for="filmType">Typ av Film</label>
-            <select id="filmType">
-              <option value="1">Enkel</option>
-              <option value="2" selected>Slang</option>
-              <option value="4">Invik</option>
-            </select>
-          </div>
-
-          <div class="__details">
-            <label for="windingType">Uppspolning</label>
-            <select id="windingType">
-              <option value="1">Enkel</option>
-              <option value="2" selected>Slang</option>
-            </select>
-          </div>
-
-          <div class="__detailsX">
-            <label for="bobbinInnerDiameter">Bobin Diameter</label>
-            <select id="bobbinInnerDiameter">
-              <option value="76.5" selected>76.5 mm</option>
-              <option value="135.5">135.5 mm</option>
-            </select>
-          </div>
-
-          <div class="__detailsX">
-            <label for="bobbinThickness">Bobin Tjocklek</label>
-            <select id="bobbinThickness">
-              <option value="6" selected>6 mm</option>
-              <option value="10">10 mm</option>
-              <option value="12">12 mm</option>
-              <option value="15">15 mm</option>
-            </select>
-          </div>
-
-          <div class="__details">
-            <label for="rollWidth">Bredd</label>
-            <div class="input-with-unit">
-              <input type="number" id="rollWidth" min="0" value="800" />
-              <span class="unit">mm</span>
+          <div class="field">
+            <span class="field__label" id="filmTypeLabel">Typ av film</span>
+            <div class="segmented" id="filmType" role="radiogroup" aria-labelledby="filmTypeLabel">
+              <label><input type="radio" name="filmType" value="1" />Enkel</label>
+              <label><input type="radio" name="filmType" value="2" checked />Slang</label>
+              <label><input type="radio" name="filmType" value="4" />Invik</label>
             </div>
           </div>
 
-          <div id="rollFoldCollapse" class="collapse">
-            <div class="__details" id="rollFoldGroup">
-              <label for="rollFold">Invik</label>
-              <div class="input-with-unit">
-                <input type="number" id="rollFold" min="0" value="0" />
-                <span class="unit">mm</span>
-              </div>
+          <div class="field">
+            <span class="field__label" id="windingTypeLabel">Uppspolning</span>
+            <div class="segmented" id="windingType" role="radiogroup" aria-labelledby="windingTypeLabel">
+              <label><input type="radio" name="windingType" value="1" />Enkel</label>
+              <label><input type="radio" name="windingType" value="2" checked /><span id="windingDoubleLabel">Slang</span></label>
             </div>
           </div>
 
-          <div class="__details">
-            <label for="plasticThickness">Tjocklek</label>
+          <div class="field">
+            <label class="field__label" for="plasticLength">Längd</label>
             <div class="input-with-unit">
-              <input type="number" id="plasticThickness" min="0" value="0.072" step="0.001" />
-              <span class="unit">mm</span>
-            </div>
-          </div>
-
-          <div class="__details">
-            <label for="plasticLength">Längd</label>
-            <div class="input-with-unit">
-              <input type="number" id="plasticLength" min="0" value="0" />
+              <input type="number" id="plasticLength" min="0" value="0" inputmode="decimal" />
               <span class="unit">m</span>
             </div>
           </div>
 
-          <div class="__details">
-            <label for="densitet">Densitet</label>
+          <div class="field">
+            <label class="field__label" for="rollWidth">Bredd</label>
             <div class="input-with-unit">
-              <input type="number" id="densitet" min="0" value="0.92" step="0.01" />
-              <span class="unit">g/cm³</span>
+              <input type="number" id="rollWidth" min="0" value="800" inputmode="decimal" />
+              <span class="unit">mm</span>
             </div>
           </div>
 
-          <div class="__details">
-            <label for="output">Output</label>
+          <div class="field" id="rollFoldGroup" hidden>
+            <label class="field__label" for="rollFold">Invik</label>
             <div class="input-with-unit">
-              <input type="number" id="output" min="0" value="180" step="5" />
+              <input type="number" id="rollFold" min="0" value="0" inputmode="decimal" />
+              <span class="unit">mm</span>
+            </div>
+            <div class="fold">
+              <svg viewBox="0 0 208 36" aria-hidden="true"><path id="foldPath" /></svg>
+              <p id="foldInfo" class="field__hint"></p>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="plasticThickness">Tjocklek</label>
+            <div class="input-with-unit">
+              <input type="number" id="plasticThickness" min="0" value="0.072" step="0.001" inputmode="decimal" />
+              <span class="unit">mm</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="densitet">Densitet</label>
+            <div class="input-with-unit">
+              <input type="number" id="densitet" min="0" value="0.92" step="0.01" inputmode="decimal" />
+              <span class="unit">g/cm³</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="group">
+          <h2>Bobin</h2>
+
+          <div class="field">
+            <span class="field__label" id="bobbinInnerDiameterLabel">Diameter, mm</span>
+            <div class="segmented" id="bobbinInnerDiameter" role="radiogroup" aria-labelledby="bobbinInnerDiameterLabel">
+              <label><input type="radio" name="bobbinInnerDiameter" value="76.5" checked />76,5</label>
+              <label><input type="radio" name="bobbinInnerDiameter" value="135.5" />135,5</label>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="field__label" id="bobbinThicknessLabel">Tjocklek, mm</span>
+            <div class="segmented" id="bobbinThickness" role="radiogroup" aria-labelledby="bobbinThicknessLabel">
+              <label><input type="radio" name="bobbinThickness" value="6" checked />6</label>
+              <label><input type="radio" name="bobbinThickness" value="10" />10</label>
+              <label><input type="radio" name="bobbinThickness" value="12" />12</label>
+              <label><input type="radio" name="bobbinThickness" value="15" />15</label>
+            </div>
+          </div>
+        </div>
+
+        <div class="group">
+          <h2>Produktion</h2>
+
+          <div class="field">
+            <label class="field__label" for="output">Output</label>
+            <div class="input-with-unit">
+              <input type="number" id="output" min="0" value="180" step="5" inputmode="decimal" />
               <span class="unit">kg/h</span>
             </div>
           </div>
 
-          <div class="__details">
-            <label>Rullar på Bredd</label>
-            <div class="sliceCount">
-              <button id="removeSlice" type="button"><i class="fa-solid fa-minus"></i></button>
-              <span id="sliceCount">1</span>
-              <button id="addSlice" type="button"><i class="fa-solid fa-plus"></i></button>
+          <div class="field">
+            <span class="field__label">Rullar på bredd</span>
+            <div class="stepper">
+              <button id="removeSlice" type="button" aria-label="Färre rullar på bredd"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" /></svg></button>
+              <output id="sliceCount">1</output>
+              <button id="addSlice" type="button" aria-label="Fler rullar på bredd"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12" /></svg></button>
+            </div>
+          </div>
+          <p id="sliceInfo" class="field__hint" aria-live="polite" hidden></p>
+        </div>
+
+        <div class="group">
+          <h2>Pall</h2>
+
+          <div class="field">
+            <span class="field__label">Rullar på pall</span>
+            <div class="stepper">
+              <button id="removeRoll" type="button" aria-label="Färre rullar på pall"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" /></svg></button>
+              <output id="rollCount">0</output>
+              <button id="addRoll" type="button" aria-label="Fler rullar på pall"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12" /></svg></button>
             </div>
           </div>
 
-          <div class="__details">
-            <label>Rullar på Pall</label>
-            <div class="rollCount">
-              <button id="removeRoll" type="button"><i class="fa-solid fa-minus"></i></button>
-              <span id="rollCount">0</span>
-              <button id="addRoll" type="button"><i class="fa-solid fa-plus"></i></button>
+          <div class="field">
+            <span class="field__label" id="rollOrientationLabel">Rullorientering</span>
+            <div class="segmented" id="rollOrientation" role="radiogroup" aria-labelledby="rollOrientationLabel">
+              <label><input type="radio" name="rollOrientation" value="lying" checked />Liggande</label>
+              <label><input type="radio" name="rollOrientation" value="standing" />Stående</label>
             </div>
           </div>
 
-          <div class="__details">
-            <label for="palletOrientation">Pallorientering</label>
-            <select id="palletOrientation">
-              <option value="long">Lång</option>
-              <option value="short" selected>Kort</option>
-            </select>
-          </div>
-
-          <div class="__details">
-            <label for="rollOrientation">Rullorientering</label>
-            <select id="rollOrientation">
-              <option value="lying" selected>Liggange</option>
-              <option value="standing">Stående</option>
-            </select>
-          </div>
-        </section>
-
-        <section id="three-container-wrapper" class="canvas" aria-label="Results and 3D View">
-          <h2>RESULTAT</h2>
-
-          <div class="__row">
-            <div class="__details">
-              <label>Gramvikt</label>
-              <span id="gramWeight">0</span>
-            </div>
-            <div class="__details">
-              <label>Rullvikt</label>
-              <span id="rollWeight">0</span>
-            </div>
-            <div class="__details">
-              <label>Rullvikt (inkl bobin)</label>
-              <span id="totalWeight">0</span>
-            </div>
-            <div class="__details">
-              <label>Pallvikt</label>
-              <span id="totalWeightonPallet">0</span>
-            </div>
-            <div class="__details">
-              <label>Rulldiameter</label>
-              <span id="rollDiameter">0</span>
+          <div class="field">
+            <span class="field__label" id="palletOrientationLabel">Pallorientering</span>
+            <div class="segmented" id="palletOrientation" role="radiogroup" aria-labelledby="palletOrientationLabel">
+              <label><input type="radio" name="palletOrientation" value="long" />Lång</label>
+              <label><input type="radio" name="palletOrientation" value="short" checked />Kort</label>
             </div>
           </div>
+        </div>
+      </section>
 
+      <section class="canvas" id="three-container-wrapper" aria-label="Resultat och 3D-vy">
+        <dl class="results">
+          <div><dt>Rulldiameter</dt><dd id="rollDiameter">0</dd></div>
+          <div><dt>Rullvikt</dt><dd id="rollWeight">0</dd></div>
+          <div><dt>Rullvikt inkl. bobin</dt><dd id="totalWeight">0</dd></div>
+          <div><dt>Pallvikt</dt><dd id="totalWeightonPallet">0</dd></div>
+          <div><dt>Gramvikt</dt><dd id="gramWeight">0</dd></div>
+        </dl>
+
+        <div class="stage">
           <div id="three-container"></div>
-          <div id="palletWarningInline" class="pallet-warning-inline" aria-live="polite"></div>
-          <div id="rollChangeTime" class="rollChangeTime-inline" aria-live="polite"></div>
-        </section>
-      </main>
+          <img id="threePrintImage" alt="" />
+          <div id="emptyState" class="empty" hidden>
+            <p id="emptyStateText"></p>
+            <button id="emptyStateBtn" class="btn btn--primary" type="button"></button>
+          </div>
+          <div class="notices">
+            <div id="palletWarningInline" class="notice notice--warning" aria-live="polite"></div>
+            <div id="rollChangeTime" class="notice" aria-live="polite"></div>
+          </div>
+        </div>
+      </section>
+    </main>
 
-      <footer>
-        <p>Designed and Developed by <a href="https://www.linkedin.com/in/Javadov/" target="_blank">Elvin Javadov</a></p>
-        <p>&copy; 2026 <a href="https://alfapac.se" target="_blank">Alfapac AB</a>. All rights reserved.</p>
-      </footer>
-    </div>
+    <footer>
+      <p>Utvecklad av <a href="https://www.linkedin.com/in/Javadov/" target="_blank" rel="noopener">Elvin Javadov</a></p>
+      <p>&copy; 2026 <a href="https://alfapac.se" target="_blank" rel="noopener">Alfapac AB</a></p>
+    </footer>
 
+    <script src="styles/images/embedded.js"></script>
     <script src="script.js"></script>
-    <script
-      src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.0/dist/js/bootstrap.bundle.min.js"
-      integrity="sha384-A3rJD856KowSb7dwlZdYEkO39Gagi7vIsF0jrRAoQmDKKtQBHUuLZ9AsSv4jD4Xa"
-      crossorigin="anonymous"
-    ></script>
   </body>
 </html>
