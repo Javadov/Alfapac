@@ -305,6 +305,12 @@ button {
   outline-offset: -1px;
 }
 
+/* Uträknat värde: ser ut som text, inte som ett fält att fylla i */
+.input-with-unit input:read-only {
+  border-color: transparent;
+  background: var(--field);
+}
+
 .unit {
   position: absolute;
   top: 50%;
@@ -340,6 +346,64 @@ button {
 .stepper output {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.text-button {
+  display: block;
+  margin: 2px 0 6px auto;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font-size: 14px;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.switch {
+  appearance: none;
+  position: relative;
+  justify-self: end;
+  width: 46px;
+  height: 26px;
+  margin: 0;
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  background: var(--field);
+  cursor: pointer;
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 0.15s;
+}
+
+.switch:checked {
+  border-color: var(--selected);
+  background: var(--selected);
+}
+
+.switch:checked::before {
+  transform: translateX(20px);
+  background: var(--on-selected);
+}
+
+.switch:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch::before {
+    transition: none;
+  }
 }
 
 /* Resultat + 3D */
@@ -535,6 +599,10 @@ footer a {
 @media (min-width: 901px) and (max-width: 1240px) {
   .content {
     grid-template-columns: 348px minmax(0, 1fr);
+  }
+
+  .segmented label {
+    padding-inline: 4px;
   }
 
   .results {
@@ -741,6 +809,7 @@ footer a {
   .topbar__actions,
   .empty,
   .plans,
+  .text-button,
   .stepper button,
   footer {
     display: none;
@@ -788,6 +857,14 @@ footer a {
   .unit,
   .field__hint {
     font-size: 11px;
+  }
+
+  .switch {
+    height: 20px;
+  }
+
+  .switch::before {
+    top: 0;
   }
 
   .stepper {

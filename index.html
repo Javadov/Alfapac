@@ -69,6 +69,31 @@
           </div>
 
           <div class="field">
+            <span class="field__label" id="lengthModeLabel">Räkna från</span>
+            <div class="segmented" id="lengthMode" role="radiogroup" aria-labelledby="lengthModeLabel">
+              <label><input type="radio" name="lengthMode" value="length" checked />Längd</label>
+              <label><input type="radio" name="lengthMode" value="diameter" />Diameter</label>
+              <label><input type="radio" name="lengthMode" value="weight" />Vikt</label>
+            </div>
+          </div>
+
+          <div class="field" id="targetDiameterGroup" hidden>
+            <label class="field__label" for="targetDiameter">Max diameter</label>
+            <div class="input-with-unit">
+              <input type="number" id="targetDiameter" min="0" value="700" step="any" inputmode="decimal" />
+              <span class="unit">mm</span>
+            </div>
+          </div>
+
+          <div class="field" id="targetWeightGroup" hidden>
+            <label class="field__label" for="targetWeight">Rullvikt</label>
+            <div class="input-with-unit">
+              <input type="number" id="targetWeight" min="0" value="0" step="any" inputmode="decimal" />
+              <span class="unit">kg</span>
+            </div>
+          </div>
+
+          <div class="field">
             <label class="field__label" for="plasticLength">Längd</label>
             <div class="input-with-unit">
               <input type="number" id="plasticLength" min="0" value="0" inputmode="decimal" />
@@ -170,6 +195,16 @@
           </div>
 
           <div class="field">
+            <span class="field__label">Rullar per lager</span>
+            <div class="stepper">
+              <button id="fewerPerLayer" type="button" aria-label="Färre rullar per lager"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" /></svg></button>
+              <output id="perLayerCount">Auto</output>
+              <button id="morePerLayer" type="button" aria-label="Fler rullar per lager"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12" /></svg></button>
+            </div>
+          </div>
+          <button id="autoPerLayer" class="text-button" type="button" hidden>Välj antal automatiskt</button>
+
+          <div class="field">
             <span class="field__label" id="rollOrientationLabel">Rullorientering</span>
             <div class="segmented" id="rollOrientation" role="radiogroup" aria-labelledby="rollOrientationLabel">
               <label><input type="radio" name="rollOrientation" value="lying" checked />Liggande</label>
@@ -186,9 +221,24 @@
           </div>
 
           <div class="field">
+            <label class="field__label" for="chocks">Klossar</label>
+            <input type="checkbox" role="switch" id="chocks" class="switch" />
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="slats">Mellanlägg</label>
+            <input type="checkbox" role="switch" id="slats" class="switch" />
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="straps">Band</label>
+            <input type="checkbox" role="switch" id="straps" class="switch" />
+          </div>
+
+          <div class="field">
             <label class="field__label" for="maxHeight">Maxhöjd</label>
             <div class="input-with-unit">
-              <input type="number" id="maxHeight" min="0" value="1800" step="10" inputmode="decimal" />
+              <input type="number" id="maxHeight" min="0" value="1600" step="10" inputmode="decimal" />
               <span class="unit">mm</span>
             </div>
           </div>
@@ -196,7 +246,7 @@
           <div class="field">
             <label class="field__label" for="maxWeight">Maxvikt</label>
             <div class="input-with-unit">
-              <input type="number" id="maxWeight" min="0" value="1000" step="10" inputmode="decimal" />
+              <input type="number" id="maxWeight" min="0" value="600" step="10" inputmode="decimal" />
               <span class="unit">kg</span>
             </div>
           </div>
