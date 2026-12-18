@@ -1,7 +1,7 @@
 (() => {
   const PALLET_LENGTH = 1.2;
   const PALLET_WIDTH = 0.8;
-  const OVERHANG_TOL = 0.2;
+  const PALLET_HEIGHT = 0.144;
   const WIDTH_SINGLE_ROW_THRESHOLD = 0.45;
   const PALLET_WEIGHT_G = 25000;
   const MAX_RECOMMENDED_DIAMETER_MM = 700;
@@ -21,6 +21,13 @@
     bobbinMaterials: null,
     filmMaterials: null,
     isOverhanging: false,
+    loadHeightM: 0,
+    plans: [],
+    planKey: null,
+    planSignature: "",
+    viewSignature: "",
+    viewAnimation: null,
+    hasUserZoomed: false,
     rolls: [],
     rollDiameterM: 0,
     rollWeightG: 0,
@@ -79,6 +86,11 @@
       "windingDoubleLabel",
       "foldPath",
       "foldInfo",
+      "palletHeight",
+      "maxHeight",
+      "maxWeight",
+      "maxOverhang",
+      "plans",
       "emptyState",
       "emptyStateText",
       "emptyStateBtn",
@@ -147,6 +159,9 @@ function bindEvents() {
       "plasticLength",
       "densitet",
       "output",
+      "maxHeight",
+      "maxWeight",
+      "maxOverhang",
     ];
 
     calculableIds.forEach((id) => {
@@ -181,8 +196,9 @@ function bindEvents() {
     });
 
     dom.palletOrientation?.addEventListener("change", () => {
+      clearPlan();
       updatePallet();
-      centerRolls();
+      refreshLayout();
     });
 
     dom.bobbinInnerDiameter?.addEventListener("change", () => {
@@ -222,15 +238,6 @@ function getPalletFrame() {
     };
 }
 
-function rotateXZ(x, z, theta) {
-    const c = Math.cos(theta);
-    const s = Math.sin(theta);
-    return {
-      x: x * c - z * s,
-      z: x * s + z * c,
-    };
-}
-
 function initThree() {
     if (!dom["three-container"]) return;
 
@@ -240,7 +247,7 @@ function initThree() {
     const height = dom["three-container"].clientHeight || 500;
 
     state.camera = new THREE.PerspectiveCamera(55, width / height, 0.01, 1000);
-    state.camera.position.set(0.9, 0.7, 1.6);
+    state.camera.position.set(0.9, 1, 1.6);
     state.camera.lookAt(0, 0, 0);
 
     state.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -260,7 +267,19 @@ function initThree() {
 
     state.controls = new THREE.OrbitControls(state.camera, state.renderer.domElement);
     state.controls.target.set(0, 0.2, 0);
+    state.controls.minDistance = 0.3;
+    state.controls.maxDistance = 15;
     state.controls.update();
+
+    let distanceAtStart = 0;
+    const getDistance = () => state.camera.position.distanceTo(state.controls.target);
+    state.controls.addEventListener("start", () => {
+      state.viewAnimation = null;
+      distanceAtStart = getDistance();
+    });
+    state.controls.addEventListener("end", () => {
+      if (Math.abs(getDistance() - distanceAtStart) > 0.01) state.hasUserZoomed = true;
+    });
 
     updatePallet();
     resizeThree();
@@ -287,11 +306,100 @@ function resizeThree() {
 
     state.camera.aspect = width / height;
     state.camera.updateProjectionMatrix();
+    if (!state.hasUserZoomed) fitView(false);
+}
+
+// Yttermåtten för pall och rullar tillsammans.
+function getLoadBounds() {
+    const { length, width } = getPalletFrame();
+    const box = new THREE.Box3(
+      new THREE.Vector3(-length / 2, -PALLET_HEIGHT, -width / 2),
+      new THREE.Vector3(length / 2, 0, width / 2)
+    );
+    const isStanding = dom.rollOrientation?.value === "standing";
+    state.rolls.forEach(({ mesh, diameter, width: rollWidth }) => {
+      const half = new THREE.Vector3(diameter, isStanding ? rollWidth : diameter, isStanding ? diameter : rollWidth);
+      half.multiplyScalar(0.5);
+      box.expandByPoint(mesh.position.clone().sub(half));
+      box.expandByPoint(mesh.position.clone().add(half));
+    });
+    return box;
+}
+
+// Kameraläge där hela lasten syns, sett från samma håll som nu.
+function getFittedView() {
+    const { camera, controls } = state;
+    const box = getLoadBounds();
+    const target = box.getCenter(new THREE.Vector3());
+
+    const back = camera.position.clone().sub(controls.target).normalize();
+    const side = new THREE.Vector3().crossVectors(camera.up, back).normalize();
+    const up = new THREE.Vector3().crossVectors(back, side);
+    const tanY = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const tanX = tanY * camera.aspect;
+    const MARGIN = 1.15;
+
+    let distance = 0;
+    [box.min.x, box.max.x].forEach((x) =>
+      [box.min.y, box.max.y].forEach((y) =>
+        [box.min.z, box.max.z].forEach((z) => {
+          const corner = new THREE.Vector3(x, y, z).sub(target);
+          const needed = Math.max(Math.abs(corner.dot(side)) / tanX, Math.abs(corner.dot(up)) / tanY);
+          distance = Math.max(distance, corner.dot(back) + needed * MARGIN);
+        })
+      )
+    );
+    return { target, position: target.clone().addScaledVector(back, distance) };
+}
+
+function fitView(animated) {
+    if (!state.controls) return;
+
+    const view = getFittedView();
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (animated && !reducedMotion) {
+      state.viewAnimation = {
+        start: performance.now(),
+        from: { target: state.controls.target.clone(), position: state.camera.position.clone() },
+        to: view,
+      };
+      return;
+    }
+    state.viewAnimation = null;
+    state.controls.target.copy(view.target);
+    state.camera.position.copy(view.position);
+    state.controls.update();
+}
+
+function stepViewAnimation() {
+    if (!state.viewAnimation) return;
+
+    const { start, from, to } = state.viewAnimation;
+    const t = Math.min(1, (performance.now() - start) / 350);
+    const eased = 1 - (1 - t) ** 3;
+    state.controls.target.lerpVectors(from.target, to.target, eased);
+    state.camera.position.lerpVectors(from.position, to.position, eased);
+    state.controls.update();
+    if (t === 1) state.viewAnimation = null;
+}
+
+// Anpassa bara när lasten har ändrat storlek, så att vyn inte hoppar i onödan.
+function updateView() {
+    if (!state.controls) return;
+    const { min, max } = getLoadBounds();
+    const signature = [...min.toArray(), ...max.toArray()].map((value) => value.toFixed(3)).join();
+    if (signature === state.viewSignature) return;
+
+    const isFirst = state.viewSignature === "";
+    state.viewSignature = signature;
+    state.hasUserZoomed = false;
+    fitView(!isFirst);
 }
 
 function animate() {
     requestAnimationFrame(animate);
     if (!state.renderer || !state.scene || !state.camera) return;
+    stepViewAnimation();
     state.renderer.render(state.scene, state.camera);
 }
 
@@ -512,6 +620,9 @@ function updateRollFoldVisibility() {
         (Math.sqrt((thicknessMm * lengthM * pliesForDiameter * 1000) / Math.PI + Math.pow(bobbinTotalDiameterMm / 2, 2)) * 2) /
         1000;
 
+      state.totalWeightG = state.rollWeightG + bobbinWeightPerRollG;
+      updatePlans(rollWidthMm / sliceQuantity / 1000);
+
       if (state.rolls.length === 0) {
         // En körning ger lika många rullar som bredden delas i.
         for (let i = 0; i < sliceQuantity; i += 1) addRoll(false);
@@ -519,7 +630,6 @@ function updateRollFoldVisibility() {
         updateRollGeometry();
       }
 
-      state.totalWeightG = state.rollWeightG + bobbinWeightPerRollG;
       state.totalWeightOnPalletG = state.totalWeightG * state.rolls.length + PALLET_WEIGHT_G;
 
       // Alla rullar på bredden körs samtidigt och delar på maskinens output.
@@ -533,6 +643,9 @@ function updateRollFoldVisibility() {
       state.gramWeightGm2 = 0;
       state.rollDiameterM = 0;
       state.minutesPerRoll = 0;
+      clearPlan();
+      state.plans = [];
+      state.planSignature = "";
       clearAllRolls();
     }
 
@@ -549,6 +662,144 @@ function updateRollFoldVisibility() {
     showValue(dom.totalWeightonPallet, state.totalWeightOnPalletG / 1000, "kg");
     showValue(dom.gramWeight, state.gramWeightGm2, "g/m");
     showValue(dom.rollDiameter, state.rollDiameterM * 1000, "mm");
+    showValue(dom.palletHeight, (PALLET_HEIGHT + state.loadHeightM) * 1000, "mm", 0);
+    renderPlans();
+  }
+
+  function getLimits() {
+    return {
+      maxHeight: readInputNumber("maxHeight", 0) / 1000,
+      maxWeight: readInputNumber("maxWeight", 0),
+      maxOverhang: Math.max(0, readInputNumber("maxOverhang", 0)) / 1000,
+    };
+  }
+
+  function getActivePlan() {
+    return state.plans.find((plan) => plan.key === state.planKey) || null;
+  }
+
+  function clearPlan() {
+    state.planKey = null;
+  }
+
+  // Räknar om förslagen när mått eller gränser ändras. Ett valt förslag följer med.
+  function updatePlans(rollWidthM) {
+    const roll = { diameter: state.rollDiameterM, width: rollWidthM, weight: state.totalWeightG / 1000 };
+    const limits = getLimits();
+    const signature = JSON.stringify([roll, limits]);
+    if (signature === state.planSignature) return;
+
+    state.planSignature = signature;
+    state.plans = window.AlfapacPacking.computePlans(roll, limits);
+    applyActivePlan();
+  }
+
+  function applyActivePlan() {
+    const plan = getActivePlan();
+    if (!plan) return;
+
+    dom.rollOrientation.value = plan.orientation;
+    dom.palletOrientation.value = plan.pallet;
+    updatePallet();
+    while (state.rolls.length > plan.count) discardLastRoll();
+    while (state.rolls.length < plan.count) createRoll();
+    syncRollCount();
+  }
+
+  function selectPlan(key) {
+    state.planKey = key;
+    applyActivePlan();
+    calculate();
+  }
+
+  function describePlan(plan) {
+    const orientation = plan.orientation === "standing" ? "Stående" : "Liggande";
+    return `${orientation}, ${plan.layers} lager`;
+  }
+
+  // Pallen sedd uppifrån, alltid med långsidan vågrätt.
+  function createPlanDrawing(plan) {
+    const NS = "http://www.w3.org/2000/svg";
+    const { diameter, width } = JSON.parse(state.planSignature)[0];
+    const isStanding = plan.orientation === "standing";
+    const isLong = plan.pallet === "long";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "-82 -62 164 124");
+    svg.setAttribute("aria-hidden", "true");
+
+    const add = (name, className, attributes) => {
+      const element = document.createElementNS(NS, name);
+      element.setAttribute("class", className);
+      Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, value));
+      svg.append(element);
+    };
+
+    add("rect", "plan__pallet", { x: -60, y: -40, width: 120, height: 80 });
+
+    // Översta lagret ritas sist. Stående lager är likadana, så det räcker med ett.
+    plan.positions
+      .filter((position) => !isStanding || position.level === 0)
+      .forEach(({ x, z }) => {
+        const [across, down] = (isLong ? [z, x] : [x, z]).map((value) => value * 100);
+        if (isStanding) {
+          add("circle", "plan__roll", { cx: across, cy: down, r: diameter * 50 });
+          return;
+        }
+        const [w, h] = (isLong ? [width, diameter] : [diameter, width]).map((value) => value * 100);
+        add("rect", "plan__roll", { x: across - w / 2, y: down - h / 2, width: w, height: h });
+      });
+    return svg;
+  }
+
+  function createPlanButton(plan) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "plan";
+    button.dataset.key = plan.key;
+
+    const text = document.createElement("span");
+    text.className = "plan__text";
+    const overhangMm = Math.round(plan.overhang * 1000);
+    const lines = [
+      `${plan.count} ${plan.count === 1 ? "rulle" : "rullar"}, ${formatNumber(plan.weight, 0)} kg`,
+      describePlan(plan),
+      `${formatNumber(plan.height * 1000, 0)} mm hög`,
+      overhangMm > 0 ? `Sticker ut ${overhangMm} mm` : "Inget utstick",
+    ];
+    lines.forEach((line, index) => {
+      const element = document.createElement(index === 0 ? "strong" : "span");
+      element.textContent = line;
+      text.append(element);
+    });
+
+    button.append(createPlanDrawing(plan), text);
+    button.addEventListener("click", () => selectPlan(plan.key));
+    return button;
+  }
+
+  function renderPlans() {
+    if (!dom.plans) return;
+
+    const hasRoll = state.rollDiameterM > 0;
+    dom.plans.hidden = !hasRoll;
+
+    // Bygg bara om korten när förslagen är nya, annars tappar knappen fokus.
+    if (dom.plans.dataset.signature !== state.planSignature) {
+      dom.plans.dataset.signature = state.planSignature;
+      if (state.plans.length > 0) {
+        dom.plans.replaceChildren(...state.plans.map(createPlanButton));
+      } else {
+        const message = document.createElement("p");
+        message.textContent = "Inga pallförslag ryms. Öka maxhöjd, maxvikt eller utstick under Pall.";
+        dom.plans.replaceChildren(message);
+      }
+    }
+
+    const plan = getActivePlan();
+    dom.plans.querySelectorAll(".plan").forEach((button) => {
+      const isActive = button.dataset.key === state.planKey && plan?.count === state.rolls.length;
+      button.setAttribute("aria-pressed", `${isActive}`);
+    });
   }
 
   // Tvärsnitt av den platta slangen: sidorna viks in lika långt från varje håll.
@@ -840,95 +1091,65 @@ function updateRollFoldVisibility() {
     return state.bobbinMaterials;
   }
 
-  function updateRollGeometry() {
-    const rollWidthM = readInputNumber("rollWidth", 0) / 1000;
+  // Rullar med samma form delar geometri, annars blir många rullar tungt.
+  function getRollGeometries(index) {
     const sliceCount = Math.max(1, readCounter("sliceCount", 1));
-    const bobbinThicknessM = readInputNumber("bobbinThickness", 6) / 1000;
-    const bobbinInnerDiameterM = readInputNumber("bobbinInnerDiameter", 76.5) / 1000;
-    const isStanding = (dom.rollOrientation?.value || "lying") === "standing";
+    const width = readInputNumber("rollWidth", 0) / 1000 / sliceCount;
+    const diameter = Math.max(0, state.rollDiameterM);
+    const bobbinThickness = readInputNumber("bobbinThickness", 6) / 1000;
+    const bobbinInnerDiameter = readInputNumber("bobbinInnerDiameter", 76.5) / 1000;
+    const fold = getFoldSides(index, sliceCount);
 
-    const newRollWidthM = rollWidthM / sliceCount;
-    const rollDiameterM = Math.max(0, state.rollDiameterM);
+    const shape = [width, diameter, bobbinThickness, bobbinInnerDiameter].join();
+    if (state.geometries?.shape !== shape) {
+      state.geometries?.items.forEach((geometry) => geometry.dispose());
+      state.geometries = { shape, items: new Map() };
+    }
 
+    const { items } = state.geometries;
+    const shared = (key, create) => {
+      if (!items.has(key)) items.set(key, create());
+      return items.get(key);
+    };
+    return {
+      width,
+      diameter,
+      film: shared(`film ${fold.low} ${fold.high}`, () =>
+        createFilmGeometry(diameter, bobbinInnerDiameter, bobbinThickness, width, fold)
+      ),
+      bobbin: shared("bobbin", () => createBobbinGeometry(bobbinInnerDiameter, bobbinThickness, width)),
+    };
+  }
+
+  function updateRollGeometry() {
     state.rolls.forEach((roll, index) => {
-      roll.mesh.geometry.dispose();
-      roll.mesh.geometry = createFilmGeometry(
-        rollDiameterM,
-        bobbinInnerDiameterM,
-        bobbinThicknessM,
-        newRollWidthM,
-        getFoldSides(index, sliceCount)
-      );
-
-      roll.bobbin.geometry.dispose();
-      roll.bobbin.geometry = createBobbinGeometry(bobbinInnerDiameterM, bobbinThicknessM, newRollWidthM);
-
-      roll.width = newRollWidthM;
-      roll.diameter = rollDiameterM;
-
-      if (isStanding) {
-        roll.mesh.rotation.x = 0;
-        roll.bobbin.rotation.x = 0;
-        roll.mesh.position.y = newRollWidthM / 2;
-        roll.bobbin.position.y = newRollWidthM / 2;
-      } else {
-        roll.mesh.rotation.x = Math.PI / 2;
-        roll.bobbin.rotation.x = Math.PI / 2;
-        roll.mesh.position.y = rollDiameterM / 2;
-        roll.bobbin.position.y = rollDiameterM / 2;
-      }
+      const { width, diameter, film, bobbin } = getRollGeometries(index);
+      roll.mesh.geometry = film;
+      roll.bobbin.geometry = bobbin;
+      roll.width = width;
+      roll.diameter = diameter;
     });
 
     centerRolls();
   }
 
-function addRoll(recalculate = true) {
-    const rollWidthM = readInputNumber("rollWidth", 0) / 1000;
-    const sliceCount = Math.max(1, readCounter("sliceCount", 1));
+  function createRoll() {
+    const { width, diameter, film, bobbin: bobbinGeometry } = getRollGeometries(state.rolls.length);
+    const mesh = createRollMesh(film);
+    const bobbin = new THREE.Mesh(bobbinGeometry, getBobbinMaterials());
+    state.scene?.add(mesh);
+    state.scene?.add(bobbin);
+    state.rolls.push({ mesh, bobbin, width, diameter });
+  }
 
+function addRoll(recalculate = true) {
     if (state.rollDiameterM <= 0) {
       // calculate() lägger själv upp de första rullarna om längd finns.
       if (recalculate) calculate();
       return;
     }
 
-    const bobbinThicknessM = readInputNumber("bobbinThickness", 6) / 1000;
-    const bobbinInnerDiameterM = readInputNumber("bobbinInnerDiameter", 76.5) / 1000;
-    const isStanding = (dom.rollOrientation?.value || "lying") === "standing";
-
-    const effectiveWidthM = rollWidthM / sliceCount;
-    const rollDiameterM = state.rollDiameterM;
-
-    const rollMesh = createRollMesh(
-      createFilmGeometry(
-        rollDiameterM,
-        bobbinInnerDiameterM,
-        bobbinThicknessM,
-        effectiveWidthM,
-        getFoldSides(state.rolls.length, sliceCount)
-      )
-    );
-    const bobbin = new THREE.Mesh(
-      createBobbinGeometry(bobbinInnerDiameterM, bobbinThicknessM, effectiveWidthM),
-      getBobbinMaterials()
-    );
-
-    rollMesh.rotation.x = isStanding ? 0 : Math.PI / 2;
-    bobbin.rotation.x = isStanding ? 0 : Math.PI / 2;
-
-    rollMesh.position.y = isStanding ? effectiveWidthM / 2 : rollDiameterM / 2;
-    bobbin.position.y = isStanding ? effectiveWidthM / 2 : rollDiameterM / 2;
-
-    state.scene?.add(rollMesh);
-    state.scene?.add(bobbin);
-
-    state.rolls.push({
-      mesh: rollMesh,
-      bobbin,
-      width: effectiveWidthM,
-      diameter: rollDiameterM,
-    });
-
+    createRoll();
     syncRollCount();
     centerRolls();
 
@@ -953,6 +1174,7 @@ function removeRoll() {
     }
 
     setResultsToZero();
+    renderPlans();
     dom.rollDiameter?.classList.remove("over-limit");
     updateWarnings();
     dom.rollChangeTime?.classList.remove("is-visible");
@@ -961,6 +1183,7 @@ function removeRoll() {
   function clearAllRolls() {
     while (state.rolls.length > 0) discardLastRoll();
     syncRollCount();
+    centerRolls();
     setResultsToZero();
   }
 
@@ -986,6 +1209,7 @@ function removeRoll() {
     showValue(dom.totalWeightonPallet, PALLET_WEIGHT_G / 1000, "kg");
     showValue(dom.gramWeight, 0, "g/m");
     showValue(dom.rollDiameter, 0, "mm");
+    showValue(dom.palletHeight, PALLET_HEIGHT * 1000, "mm", 0);
   }
 
   function addSlice() {
@@ -1015,30 +1239,26 @@ function removeRoll() {
 
   function discardLastRoll() {
     const removed = state.rolls.pop();
-    [removed.mesh, removed.bobbin].forEach((mesh) => {
-      state.scene?.remove(mesh);
-      mesh.geometry.dispose();
-    });
+    state.scene?.remove(removed.mesh);
+    state.scene?.remove(removed.bobbin);
   }
 
+// Byter man riktning själv följer motsvarande förslag med, om det finns något.
 function updateRollOrientation() {
-    const isStanding = (dom.rollOrientation?.value || "lying") === "standing";
+    const suffix = state.planKey?.split("-")[1];
+    const key = `${dom.rollOrientation.value}-${suffix}`;
+    if (suffix && state.plans.some((plan) => plan.key === key)) {
+      selectPlan(key);
+      return;
+    }
+    clearPlan();
+    refreshLayout();
+}
 
-    state.rolls.forEach((roll) => {
-      if (isStanding) {
-        roll.mesh.rotation.x = 0;
-        roll.bobbin.rotation.x = 0;
-        roll.mesh.position.y = roll.width / 2;
-        roll.bobbin.position.y = roll.width / 2;
-      } else {
-        roll.mesh.rotation.x = Math.PI / 2;
-        roll.bobbin.rotation.x = Math.PI / 2;
-        roll.mesh.position.y = roll.diameter / 2;
-        roll.bobbin.position.y = roll.diameter / 2;
-      }
-    });
-
-    centerRolls();
+// Ny uppställning. En tömd pall förblir tom.
+function refreshLayout() {
+    if (state.rolls.length > 0) calculate();
+    else centerRolls();
 }
 
 // Hur rullarna ställs upp: kolumner längs x, rader längs z (rullens bredd när den ligger).
@@ -1064,58 +1284,98 @@ function getRollGrid({ count, sliceCount, isStanding, footprintX, footprintZ, ma
     return { columns: Math.ceil(count / rows), rows, alongWidthFirst: true };
 }
 
+// Placering för rulle nummer index enligt valt förslag. Stående rullar kan staplas vidare uppåt.
+function getPlanPosition(plan, index) {
+    if (index < plan.count) return plan.positions[index];
+    const perLayer = plan.count / plan.layers;
+    const level = Math.floor(index / perLayer);
+    return { ...plan.positions[index % perLayer], y: (level + 0.5) * state.rolls[0].width, level };
+}
+
+// Egen uppställning när inget förslag är valt: raka rader, stående rullar i fler lager.
+function getManualPositions() {
+    const isStanding = dom.rollOrientation?.value === "standing";
+    const sliceCount = Math.max(1, readCounter("sliceCount", 1));
+    const { width, diameter } = state.rolls[0];
+    const footprintZ = isStanding ? diameter : width;
+    const { length: palletLength, width: palletWidth } = getPalletFrame();
+    const { maxOverhang } = getLimits();
+    const maxX = palletLength + 2 * maxOverhang;
+    const maxZ = palletWidth + 2 * maxOverhang;
+
+    const count = state.rolls.length;
+    const fits = (max, size) => Math.max(1, Math.floor(max / size + 1e-6));
+    const perLayer = isStanding ? Math.min(count, fits(maxX, diameter) * fits(maxZ, diameter)) : count;
+    const { columns, rows, alongWidthFirst } = getRollGrid({
+      count: perLayer, sliceCount, isStanding, footprintX: diameter, footprintZ, maxX, maxZ,
+    });
+
+    return state.rolls.map((_, index) => {
+      const level = Math.floor(index / perLayer);
+      const place = index % perLayer;
+      const row = alongWidthFirst ? place % rows : Math.floor(place / columns);
+      const col = alongWidthFirst ? Math.floor(place / rows) : place % columns;
+      return {
+        x: (col - (columns - 1) / 2) * diameter,
+        z: (row - (rows - 1) / 2) * footprintZ,
+        y: isStanding ? (level + 0.5) * width : diameter / 2,
+        level,
+      };
+    });
+}
+
 function centerRolls() {
     if (state.rolls.length === 0) {
+      state.loadHeightM = 0;
+      state.isOverhanging = false;
+      updateWarnings();
+      updateView();
       return;
     }
 
-    const isStanding = (dom.rollOrientation?.value || "lying") === "standing";
-    const sliceCount = Math.max(1, readCounter("sliceCount", 1));
-    const rollWidthM = readInputNumber("rollWidth", 0) / 1000;
+    const { width, diameter } = state.rolls[0];
+    if (width <= 0 || diameter <= 0) return;
 
-    const rollDiameterM = state.rollDiameterM;
-    const effectiveWidthM = rollWidthM / sliceCount;
-
-    const footprintX = rollDiameterM;
-    const footprintZ = isStanding ? rollDiameterM : effectiveWidthM;
-    if (footprintX <= 0 || footprintZ <= 0) {
-        return;
+    let plan = getActivePlan();
+    // Ovanpå en full trave med liggande rullar finns ingen plats kvar.
+    if (plan && plan.orientation === "lying" && state.rolls.length > plan.count) {
+      clearPlan();
+      plan = null;
     }
+    const positions = plan
+      ? state.rolls.map((_, index) => getPlanPosition(plan, index))
+      : getManualPositions();
 
-    const { theta, length: palletLength, width: palletWidth } = getPalletFrame();
+    const isStanding = dom.rollOrientation?.value === "standing";
+    const { length: palletLength, width: palletWidth } = getPalletFrame();
+    const halfZ = isStanding ? diameter / 2 : width / 2;
+    const halfY = isStanding ? width / 2 : diameter / 2;
+    // Smal springa mellan rullar som ligger kant i kant, så att de syns var för sig. Räknas inte som mått.
+    const GAP = 0.006;
 
-    const { columns, rows, alongWidthFirst } = getRollGrid({
-      count: state.rolls.length,
-      sliceCount,
-      isStanding,
-      footprintX,
-      footprintZ,
-      maxX: palletLength + 2 * OVERHANG_TOL,
-      maxZ: palletWidth + 2 * OVERHANG_TOL,
-    });
-
-    const EPSILON = 1e-6;
-    state.isOverhanging =
-      columns * footprintX > palletLength + 2 * OVERHANG_TOL + EPSILON ||
-      rows * footprintZ > palletWidth + 2 * OVERHANG_TOL + EPSILON;
-    updateWarnings();
-
-    // Smal springa så att snittet mellan delade rullar syns. Räknas inte som mått.
-    const cutGap = alongWidthFirst ? 0.006 : 0;
-
+    let overhang = 0;
+    let top = 0;
     state.rolls.forEach((roll, index) => {
-      const row = alongWidthFirst ? index % rows : Math.floor(index / columns);
-      const col = alongWidthFirst ? Math.floor(index / rows) : index % columns;
+      const { x, y, z, level } = positions[index];
+      overhang = Math.max(
+        overhang,
+        Math.abs(x) + diameter / 2 - palletLength / 2,
+        Math.abs(z) + halfZ - palletWidth / 2
+      );
+      top = Math.max(top, y + halfY);
 
-      const localX = (col - (columns - 1) / 2) * footprintX;
-      const localZ = (row - (rows - 1) / 2) * (footprintZ + cutGap);
-      const rotated = rotateXZ(localX, localZ, theta);
-
-      roll.mesh.position.x = rotated.x;
-      roll.mesh.position.z = rotated.z;
-      roll.bobbin.position.x = rotated.x;
-      roll.bobbin.position.z = rotated.z;
+      const gapZ = isStanding ? 0 : (z / width) * GAP;
+      const gapY = isStanding ? level * GAP : 0;
+      [roll.mesh, roll.bobbin].forEach((mesh) => {
+        mesh.rotation.x = isStanding ? 0 : Math.PI / 2;
+        mesh.position.set(x, y + gapY, z + gapZ);
+      });
     });
+
+    state.loadHeightM = top;
+    state.isOverhanging = overhang > getLimits().maxOverhang + 1e-6;
+    updateWarnings();
+    updateView();
 }
 
   // Varningarna gäller det som ligger på pallen just nu och ligger kvar så länge felet finns.
@@ -1126,6 +1386,16 @@ function centerRolls() {
       warnings.push(`Rulldiameter över ${MAX_RECOMMENDED_DIAMETER_MM} mm, ej rekommenderat.`);
     }
     if (state.isOverhanging) warnings.push(PALLET_WARNING_TEXT);
+
+    const { maxHeight, maxWeight } = getLimits();
+    const height = PALLET_HEIGHT + state.loadHeightM;
+    const weight = (state.totalWeightG * state.rolls.length + PALLET_WEIGHT_G) / 1000;
+    if (height > maxHeight + 1e-6) {
+      warnings.push(`Pallen blir ${formatNumber(height * 1000, 0)} mm hög, max är ${formatNumber(maxHeight * 1000, 0)} mm.`);
+    }
+    if (weight > maxWeight + 1e-6) {
+      warnings.push(`Pallen väger ${formatNumber(weight)} kg, max är ${maxWeight.toLocaleString("sv-SE")} kg.`);
+    }
     return warnings;
   }
 
@@ -1137,16 +1407,16 @@ function centerRolls() {
     dom.palletWarningInline.classList.toggle("is-visible", text !== "");
   }
 
-  function formatNumber(value) {
-    return value.toLocaleString("sv-SE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  function formatNumber(value, decimals = 1) {
+    return value.toLocaleString("sv-SE", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
   }
 
-  function showValue(element, value, unit) {
+  function showValue(element, value, unit, decimals) {
     if (!element) return;
 
     const unitElement = document.createElement("small");
     unitElement.textContent = unit;
-    element.replaceChildren(`${formatNumber(value)}\u00a0`, unitElement);
+    element.replaceChildren(`${formatNumber(value, decimals)}\u00a0`, unitElement);
   }
 
   function showRollChange(message) {
@@ -1164,11 +1434,22 @@ function centerRolls() {
     renderer.setClearColor(0xffffff, 1);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+
+    // Exporten visar alltid hela lasten. Skärmens vy återställs efteråt.
+    const saved = { position: camera.position.clone(), target: state.controls.target.clone() };
+    const wasZoomed = state.hasUserZoomed;
+    state.viewAnimation = null;
+    fitView(false);
     renderer.render(scene, camera);
     const image = renderer.domElement.toDataURL("image/jpeg", 0.92);
 
     renderer.setClearColor(0x000000, 0);
+    camera.position.copy(saved.position);
+    state.controls.target.copy(saved.target);
+    state.controls.update();
+    state.hasUserZoomed = true;
     resizeThree();
+    state.hasUserZoomed = wasZoomed;
     renderer.render(scene, camera);
     return image;
   }
@@ -1192,6 +1473,10 @@ function centerRolls() {
       };
       document.head.appendChild(script);
     });
+  }
+
+  function getLayerCount() {
+    return new Set(state.rolls.map(({ mesh }) => mesh.position.y.toFixed(3))).size;
   }
 
   // Underlaget till PDF:en: samma grupper och ordning som i panelen.
@@ -1222,6 +1507,7 @@ function centerRolls() {
       ]],
       ["Pall", [
         ["Rullar på pall", `${state.rolls.length}`],
+        ["Lager", `${getLayerCount()}`],
         ["Rullorientering", choice("rollOrientation")],
         ["Pallorientering", choice("palletOrientation")],
       ]],
@@ -1276,13 +1562,14 @@ function centerRolls() {
       ["Rullvikt", dom.rollWeight],
       ["Rullvikt inkl. bobin", dom.totalWeight],
       ["Pallvikt", dom.totalWeightonPallet],
+      ["Pallhöjd", dom.palletHeight],
       ["Gramvikt", dom.gramWeight],
     ];
     const step = (right - left) / results.length;
     results.forEach(([label, element, warn], index) => {
       const x = left + index * step;
-      text(label, x, 35, { size: 9.5, color: MUTED });
-      text(element.textContent, x, 42, { size: 14, bold: true, color: warn ? BRAND : INK });
+      text(label, x, 35, { size: 8.5, color: MUTED });
+      text(element.textContent, x, 42, { size: 13, bold: true, color: warn ? BRAND : INK });
     });
 
     const imageWidth = right - left;

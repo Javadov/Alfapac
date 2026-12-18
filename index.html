@@ -184,6 +184,30 @@
               <label><input type="radio" name="palletOrientation" value="short" checked />Kort</label>
             </div>
           </div>
+
+          <div class="field">
+            <label class="field__label" for="maxHeight">Maxhöjd</label>
+            <div class="input-with-unit">
+              <input type="number" id="maxHeight" min="0" value="1800" step="10" inputmode="decimal" />
+              <span class="unit">mm</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="maxWeight">Maxvikt</label>
+            <div class="input-with-unit">
+              <input type="number" id="maxWeight" min="0" value="1000" step="10" inputmode="decimal" />
+              <span class="unit">kg</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="maxOverhang">Utstick per sida</label>
+            <div class="input-with-unit">
+              <input type="number" id="maxOverhang" min="0" value="200" step="10" inputmode="decimal" />
+              <span class="unit">mm</span>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -193,6 +217,7 @@
           <div><dt>Rullvikt</dt><dd id="rollWeight">0</dd></div>
           <div><dt>Rullvikt inkl. bobin</dt><dd id="totalWeight">0</dd></div>
           <div><dt>Pallvikt</dt><dd id="totalWeightonPallet">0</dd></div>
+          <div><dt>Pallhöjd</dt><dd id="palletHeight">0</dd></div>
           <div><dt>Gramvikt</dt><dd id="gramWeight">0</dd></div>
         </dl>
 
@@ -208,6 +233,8 @@
             <div id="rollChangeTime" class="notice" aria-live="polite"></div>
           </div>
         </div>
+
+        <div id="plans" class="plans" role="group" aria-label="Pallförslag" hidden></div>
       </section>
     </main>
 
@@ -217,6 +244,7 @@
     </footer>
 
     <script src="styles/images/embedded.js"></script>
+    <script src="packing.js"></script>
     <script src="script.js"></script>
   </body>
 </html>
